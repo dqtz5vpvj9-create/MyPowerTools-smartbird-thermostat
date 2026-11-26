@@ -299,7 +299,7 @@ public sealed partial class SmartBirdThermostatViewModel : MyPowerTools.Avalonia
         {
             UseShellExecute = true
         };
-        Process.Start(startInfo);
+        using var process = Process.Start(startInfo);
         return Task.CompletedTask;
     }
 }

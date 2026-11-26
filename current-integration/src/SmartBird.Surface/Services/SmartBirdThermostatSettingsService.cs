@@ -70,6 +70,15 @@ public sealed class SmartBirdThermostatSettingsService
         WriteIndented = true
     };
 
+    private static readonly HttpClient ProbeHttpClient = new(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+        UseCookies = false
+    })
+    {
+        Timeout = Timeout.InfiniteTimeSpan
+    };
+
     private readonly string _dataRoot;
 
     public SmartBirdThermostatSettingsService(string? dataRoot = null)
@@ -404,12 +413,17 @@ public sealed class SmartBirdThermostatSettingsService
     {
         try
         {
-            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
-            using var response = await client.GetAsync(new Uri(new Uri(baseUrl.TrimEnd('/') + "/"), "handshake"), cancellationToken)
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(2));
+            var uri = new Uri(new Uri(baseUrl.TrimEnd('/') + "/"), "handshake");
+            using var response = await ProbeHttpClient.GetAsync(
+                    uri,
+                    HttpCompletionOption.ResponseHeadersRead,
+                    timeout.Token)
                 .ConfigureAwait(false);
             return $"{label}：HTTP {(int)response.StatusCode}";
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
         {
             return $"{label}：不可达";
         }
@@ -436,14 +450,18 @@ public sealed class SmartBirdThermostatSettingsService
         {
             return false;
         }
+
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(3));
+        var stdoutTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
+        var stderrTask = process.StandardError.ReadToEndAsync(timeout.Token);
         try
         {
             await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            var stdout = await stdoutTask.ConfigureAwait(false);
+            _ = await stderrTask.ConfigureAwait(false);
             return process.ExitCode == 0 &&
-                   (await process.StandardOutput.ReadToEndAsync(timeout.Token).ConfigureAwait(false))
-                   .Contains("device", StringComparison.OrdinalIgnoreCase);
+                   stdout.Contains("device", StringComparison.OrdinalIgnoreCase);
         }
         catch (OperationCanceledException)
         {

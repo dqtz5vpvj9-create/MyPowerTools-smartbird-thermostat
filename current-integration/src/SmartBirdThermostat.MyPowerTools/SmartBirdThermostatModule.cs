@@ -24,6 +24,7 @@ public sealed class SmartBirdThermostatModule : IMptModule
         "\"adb_serial\"\\s*:\\s*\"(?<value>[^\"]*)\"",
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
+    private readonly object _logGate = new();
     private readonly HttpClient _httpClient;
     private ModuleContext? _context;
     private SmartBirdStore? _store;
@@ -294,7 +295,7 @@ public sealed class SmartBirdThermostatModule : IMptModule
         var current = Store.Load();
         var updated = current.Apply(request.Args) with { UpdatedAt = DateTimeOffset.UtcNow };
         Store.Save(updated);
-        File.AppendAllText(Path.Combine(Context.LogDirectory, "smartbird-thermostat.log"), $"{DateTimeOffset.UtcNow:O} config.save targetTemperatureC={updated.TargetTemperatureC}{Environment.NewLine}");
+        AppendModuleLog($"config.save targetTemperatureC={updated.TargetTemperatureC}");
         return Succeeded(request, new JsonObject
         {
             ["moduleId"] = Id,
@@ -344,7 +345,7 @@ public sealed class SmartBirdThermostatModule : IMptModule
             }
         };
 
-        File.AppendAllText(Path.Combine(Context.LogDirectory, "smartbird-thermostat.log"), $"{DateTimeOffset.UtcNow:O} self-test completed{Environment.NewLine}");
+        AppendModuleLog("self-test completed");
         return Succeeded(request, payload.ToJsonString());
     }
 
@@ -406,9 +407,7 @@ public sealed class SmartBirdThermostatModule : IMptModule
 
             var reason = ReadString(request.Args, "reason") ??
                          "Restart SmartBird thermostat service after degraded diagnostics.";
-            File.AppendAllText(
-                Path.Combine(Context.LogDirectory, "smartbird-thermostat.log"),
-                $"{DateTimeOffset.UtcNow:O} scheduled task restarted; reason={RedactSensitive(reason)}{Environment.NewLine}");
+            AppendModuleLog($"scheduled task restarted; reason={RedactSensitive(reason)}");
             var payload = new JsonObject
             {
                 ["moduleId"] = Id,
@@ -432,6 +431,23 @@ public sealed class SmartBirdThermostatModule : IMptModule
                 MptErrorCodes.RuntimeUnavailable,
                 $"SmartBird scheduled-task restart failed: {ex.GetType().Name}",
                 retryable: true);
+        }
+    }
+
+    private void AppendModuleLog(string message)
+    {
+        const long maxLogBytes = 4L * 1024 * 1024;
+        var logPath = Path.Combine(Context.LogDirectory, "smartbird-thermostat.log");
+        lock (_logGate)
+        {
+            Directory.CreateDirectory(Context.LogDirectory);
+            var current = new FileInfo(logPath);
+            if (current.Exists && current.Length >= maxLogBytes)
+            {
+                File.Move(logPath, logPath + ".1", overwrite: true);
+            }
+
+            File.AppendAllText(logPath, $"{DateTimeOffset.UtcNow:O} {message}{Environment.NewLine}");
         }
     }
 
