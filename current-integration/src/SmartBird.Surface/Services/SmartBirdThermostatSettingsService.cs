@@ -320,7 +320,7 @@ public sealed class SmartBirdThermostatSettingsService
         File.Move(tempPath, path, overwrite: true);
     }
 
-    private static void Validate(SmartBirdThermostatSettings settings)
+    internal static void Validate(SmartBirdThermostatSettings settings)
     {
         double[] numericValues =
         [
@@ -504,11 +504,8 @@ public sealed class SmartBirdThermostatSettingsService
         }
 
         using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("无法启动任务安装脚本。");
-        var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
-        await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-        var output = await outputTask.ConfigureAwait(false);
-        var error = await errorTask.ConfigureAwait(false);
+        var (output, error) = await SmartBirdThermostatToolService.ReadTaskProcessAsync(
+            process, TimeSpan.FromMinutes(2), cancellationToken).ConfigureAwait(false);
         if (process.ExitCode != 0 && !(allowMissingTask && error.Contains("cannot find", StringComparison.OrdinalIgnoreCase)))
         {
             var detail = string.Join(" ", new[] { error, output }.Where(value => !string.IsNullOrWhiteSpace(value)));

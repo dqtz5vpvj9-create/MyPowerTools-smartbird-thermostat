@@ -229,12 +229,12 @@ public sealed partial class SmartBirdThermostatViewModel : MyPowerTools.Avalonia
         {
             await action().ConfigureAwait(true);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             _snapshot = SmartBirdThermostatSnapshot.Offline(
                 DashboardUri,
                 "SmartBird 操作失败。",
-                string.IsNullOrWhiteSpace(ex.Message) ? "请稍后重试。" : ex.Message,
+                "请检查本机温控服务后重试。",
                 "operation-failed");
             NotifyStateChanged();
         }

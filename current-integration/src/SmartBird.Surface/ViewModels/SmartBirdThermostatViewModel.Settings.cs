@@ -143,17 +143,17 @@ public sealed partial class SmartBirdThermostatViewModel
         StopEnergyServerCommand = new MptAsyncRelayCommand(StopEnergyServerAsync, () => !IsBusy);
     }
 
-    public async Task InitializeSettingsAsync()
+    public async Task InitializeSettingsAsync(CancellationToken cancellationToken = default)
     {
         try
         {
-            var state = await _settingsService.LoadAsync().ConfigureAwait(true);
+            var state = await _settingsService.LoadAsync(cancellationToken).ConfigureAwait(true);
             ApplySettingsState(state);
             SettingsStatus = "已读取当前用户的 SmartBird 配置。";
         }
-        catch (Exception ex)
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
-            SettingsStatus = $"读取设置失败：{ex.Message}";
+            SettingsStatus = "无法读取设置，请检查配置文件与访问权限。";
         }
     }
 
@@ -163,7 +163,7 @@ public sealed partial class SmartBirdThermostatViewModel
         try
         {
             SettingsStatus = restartServices ? "正在保存并重启后台任务…" : "正在保存配置（不重启服务）…";
-            var settings = BuildSettings();
+            if (!TryBuildSettings(out var settings)) return;
             var amapKey = RemoveStoredAmapKey ? "" : EmptyToNull(AmapKeyInput);
             var smtpPassword = RemoveStoredSmtpPassword ? "" : EmptyToNull(SmtpPasswordInput);
             string message;
@@ -188,9 +188,9 @@ public sealed partial class SmartBirdThermostatViewModel
                 ApplySnapshot(await _refresh().ConfigureAwait(true));
             }
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            SettingsStatus = restartServices ? $"应用失败：{ex.Message}" : $"保存失败：{ex.Message}";
+            SettingsStatus = restartServices ? "未能完成应用，请检查已保存的设置和后台任务状态。" : "未能保存设置，请检查配置目录的写入权限。";
         }
         finally
         {
@@ -204,14 +204,15 @@ public sealed partial class SmartBirdThermostatViewModel
         try
         {
             SettingsStatus = "正在测试 SmartBird、ADB、Energy Server 与通知连接…";
+            if (!TryBuildSettings(out var settings)) return;
             SettingsStatus = await _settingsService.TestConnectionsAsync(
-                BuildSettings(),
+                settings,
                 EmptyToNull(AmapKeyInput),
                 EmptyToNull(SmtpPasswordInput)).ConfigureAwait(true);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            SettingsStatus = $"连接测试失败：{ex.Message}";
+            SettingsStatus = "连接测试未完成，请检查设备地址与服务状态后重试。";
         }
         finally
         {
@@ -223,7 +224,7 @@ public sealed partial class SmartBirdThermostatViewModel
     {
         IsBusy = true;
         try { SettingsStatus = await _settingsService.StartEnergyServerAsync().ConfigureAwait(true); }
-        catch (Exception ex) { SettingsStatus = $"Energy Server 启动失败：{ex.Message}"; }
+        catch (Exception) { SettingsStatus = "无法启动 Energy Server，请检查运行时和后台任务配置。"; }
         finally { IsBusy = false; }
     }
 
@@ -231,8 +232,24 @@ public sealed partial class SmartBirdThermostatViewModel
     {
         IsBusy = true;
         try { SettingsStatus = await _settingsService.StopEnergyServerAsync().ConfigureAwait(true); }
-        catch (Exception ex) { SettingsStatus = $"Energy Server 停止失败：{ex.Message}"; }
+        catch (Exception) { SettingsStatus = "无法停止 Energy Server，请检查后台任务状态后重试。"; }
         finally { IsBusy = false; }
+    }
+
+    private bool TryBuildSettings(out SmartBirdThermostatSettings settings)
+    {
+        try
+        {
+            settings = BuildSettings();
+            SmartBirdThermostatSettingsService.Validate(settings);
+            return true;
+        }
+        catch (InvalidOperationException validation)
+        {
+            SettingsStatus = validation.Message;
+            settings = null!;
+            return false;
+        }
     }
 
     private SmartBirdThermostatSettings BuildSettings()

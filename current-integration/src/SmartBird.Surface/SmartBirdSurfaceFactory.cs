@@ -29,26 +29,35 @@ public sealed class SmartBirdSurfaceFactory : IMptAvaloniaSurfaceFactory
     {
         try
         {
-            host.SetOwnedContent(await CreateLoadedSurfaceAsync(context));
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(host.Lifetime);
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            var view = await CreateLoadedSurfaceAsync(context, host, timeout.Token);
+            host.SetOwnedContent(view);
+        }
+        catch (OperationCanceledException) when (host.Lifetime.IsCancellationRequested)
+        {
+            // The route closed during initialization.
         }
         catch (Exception ex)
         {
             Info(context, $"SmartBird failed to load: {ex.Message}");
-            host.SetOwnedContent(CreateFailureView(host, context, ex.Message));
+            host.SetOwnedContent(CreateFailureView(host, context));
         }
     }
 
-    private static async Task<UserControl> CreateLoadedSurfaceAsync(MptAvaloniaSurfaceContext context)
+    private static async Task<UserControl> CreateLoadedSurfaceAsync(
+        MptAvaloniaSurfaceContext context, SmartBirdSurfaceHost host, CancellationToken cancellationToken)
     {
-        var tools = new SmartBirdThermostatToolService();
-        var snapshot = await tools.LoadAsync();
+        var tools = host.Tools;
+        var snapshot = await tools.LoadAsync(cancellationToken);
         var viewModel = new SmartBirdThermostatViewModel(
             snapshot,
-            refresh: () => tools.LoadAsync(),
-            startService: () => tools.StartScheduledServiceAsync(),
+            refresh: () => tools.LoadAsync(host.Lifetime),
+            startService: () => tools.StartScheduledServiceAsync(host.Lifetime),
             embeddedBrowserSupported: context.WebSurfaces is not null);
 
-        await viewModel.InitializeSettingsAsync();
+        await viewModel.InitializeSettingsAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
 
         Info(context, snapshot.IsOnline
             ? $"SmartBird connected at {snapshot.DashboardUri}."
@@ -81,8 +90,7 @@ public sealed class SmartBirdSurfaceFactory : IMptAvaloniaSurfaceFactory
 
     private static Control CreateFailureView(
         SmartBirdSurfaceHost host,
-        MptAvaloniaSurfaceContext context,
-        string message)
+        MptAvaloniaSurfaceContext context)
     {
         var retry = new Button { Content = "重试", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left };
         retry.Click += (_, _) =>
@@ -100,7 +108,7 @@ public sealed class SmartBirdSurfaceFactory : IMptAvaloniaSurfaceFactory
                 Children =
                 {
                     new TextBlock { Text = "SmartBird 暂时无法连接", FontSize = 26, FontWeight = Avalonia.Media.FontWeight.SemiBold },
-                    new TextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                    new TextBlock { Text = "请检查本机温控服务和设置，然后重试。", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
                     retry
                 }
             }
@@ -115,10 +123,19 @@ public sealed class SmartBirdSurfaceFactory : IMptAvaloniaSurfaceFactory
     private sealed class SmartBirdSurfaceHost : ContentControl, IDisposable
     {
         private int _disposed;
+        private readonly CancellationTokenSource _lifetime = new();
+        public CancellationToken Lifetime { get; }
+        public SmartBirdThermostatToolService Tools { get; } = new();
+
+        public SmartBirdSurfaceHost() => Lifetime = _lifetime.Token;
 
         public void SetOwnedContent(Control content)
         {
-            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                (content as IDisposable)?.Dispose();
+                return;
+            }
             var previous = Content;
             Content = content;
             if (!ReferenceEquals(previous, content) && previous is IDisposable disposable)
@@ -133,6 +150,9 @@ public sealed class SmartBirdSurfaceFactory : IMptAvaloniaSurfaceFactory
             {
                 return;
             }
+            _lifetime.Cancel();
+            _lifetime.Dispose();
+            Tools.Dispose();
             var previous = Content;
             Content = null;
             if (previous is IDisposable disposable)

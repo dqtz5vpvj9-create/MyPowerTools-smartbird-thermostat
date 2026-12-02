@@ -74,11 +74,8 @@ public sealed class SmartBirdThermostatToolService : IDisposable
                 $"请检查任务计划程序中的 {ScheduledTaskName}。");
         }
 
-        var standardOutputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        var standardErrorTask = process.StandardError.ReadToEndAsync(cancellationToken);
-        await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-        var standardOutput = await standardOutputTask.ConfigureAwait(false);
-        var standardError = await standardErrorTask.ConfigureAwait(false);
+        var (standardOutput, standardError) = await ReadTaskProcessAsync(
+            process, TimeSpan.FromSeconds(15), cancellationToken).ConfigureAwait(false);
         if (process.ExitCode != 0)
         {
             var detail = FirstUsefulLine(standardError, standardOutput);
@@ -288,6 +285,27 @@ public sealed class SmartBirdThermostatToolService : IDisposable
             HttpStatusCode.Forbidden => "当前账户无权访问 SmartBird 控制台。",
             _ => $"无法连接 {baseUri.Host}:{baseUri.Port}。可启动后台服务后重试。"
         };
+    }
+
+    internal static async Task<(string Output, string Error)> ReadTaskProcessAsync(
+        Process process, TimeSpan limit, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(limit);
+        var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
+        var error = process.StandardError.ReadToEndAsync(timeout.Token);
+        try
+        {
+            await Task.WhenAll(output, error, process.WaitForExitAsync(timeout.Token)).ConfigureAwait(false);
+            return (await output.ConfigureAwait(false), await error.ConfigureAwait(false));
+        }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) { } // The process has already exited.
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new TimeoutException("后台任务未在限定时间内响应。");
+        }
     }
 
     private static string FirstUsefulLine(params string[] values)

@@ -5,8 +5,7 @@
              xmlns:controls="using:MyPowerTools.UI.Controls"
              xmlns:vm="using:SmartBird.Surface.ViewModels"
              x:Class="SmartBird.Surface.Views.SmartBirdThermostatView"
-             x:DataType="vm:SmartBirdThermostatViewModel"
-             MinHeight="560">
+             x:DataType="vm:SmartBirdThermostatViewModel">
   <UserControl.Styles>
     <Style Selector="Border.SmartBirdOnlineBadge">
       <Setter Property="Padding" Value="10,4" />
@@ -28,15 +27,13 @@
 
   <Grid RowDefinitions="Auto,*"
         RowSpacing="10">
-    <Grid ColumnDefinitions="*,Auto"
-          ColumnSpacing="20">
-      <Grid ColumnDefinitions="Auto,Auto,*"
-            ColumnSpacing="12"
+    <StackPanel Spacing="{DynamicResource MptSpacingXs}">
+      <WrapPanel ItemSpacing="12" LineSpacing="4"
             VerticalAlignment="Center">
-        <TextBlock Classes="MptPageTitle"
+        <TextBlock Classes="MptPageTitle" TextWrapping="Wrap"
                    Text="SmartBird 温度管理器"
                    ToolTip.Tip="露点保护、散热器控制与能耗会话" />
-        <Grid Grid.Column="1"
+        <Grid
               VerticalAlignment="Center">
           <Border Classes="SmartBirdOnlineBadge"
                   IsVisible="{Binding IsServiceOnline}"
@@ -65,9 +62,9 @@
             </StackPanel>
           </Border>
         </Grid>
-        <StackPanel Grid.Column="2"
+        <WrapPanel
                     Orientation="Horizontal"
-                    Spacing="{DynamicResource MptSpacingM}"
+                    ItemSpacing="{DynamicResource MptSpacingM}"
                     VerticalAlignment="Center"
                     IsVisible="{Binding IsServiceOnline}">
           <TextBlock Classes="MptMeta" Text="{Binding ModeLabel}" />
@@ -81,12 +78,12 @@
                      Text="{Binding StalenessWarning}"
                      IsVisible="{Binding IsStale}"
                      Foreground="{DynamicResource MptBrushWarning}" />
-        </StackPanel>
-      </Grid>
+        </WrapPanel>
+      </WrapPanel>
 
-      <StackPanel Grid.Column="1"
+      <WrapPanel
                   Orientation="Horizontal"
-                  Spacing="{DynamicResource MptSpacingS}"
+                  ItemSpacing="{DynamicResource MptSpacingS}" LineSpacing="4"
                   VerticalAlignment="Center">
         <controls:MptButton Command="{Binding ShowConsoleCommand}" shortcuts:MptShortcutHint.CommandId="smartbird-thermostat.ui.show-console"
                             Content="控制台" />
@@ -99,14 +96,13 @@
                             Command="{Binding OpenInBrowserCommand}" shortcuts:MptShortcutHint.CommandId="smartbird-thermostat.ui.open-in-browser"
                             Content="在浏览器中打开"
                             IsVisible="{Binding IsConsoleVisible}" />
-      </StackPanel>
-    </Grid>
+      </WrapPanel>
+    </StackPanel>
 
     <Border Grid.Row="1"
             Classes="MptCard"
             IsVisible="{Binding IsConsoleVisible}"
-            ClipToBounds="True"
-            MinHeight="470">
+            ClipToBounds="True">
       <Grid Background="{DynamicResource MptBrushSurfaceInset}">
         <ContentControl x:Name="EmbeddedBrowserHost"
                         IsVisible="{Binding IsWebViewHostVisible}"
@@ -116,10 +112,10 @@
                         HorizontalAlignment="Stretch"
                         VerticalAlignment="Stretch" />
 
-        <Grid IsVisible="{Binding IsFallbackVisible}"
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                      IsVisible="{Binding IsFallbackVisible}"
               Margin="{DynamicResource MptPagePadding}">
           <Border Classes="MptCard"
-                  Width="620"
                   MaxWidth="620"
                   Padding="{DynamicResource MptOverlayPanelPadding}"
                   HorizontalAlignment="Center"
@@ -171,9 +167,9 @@
                 </StackPanel>
               </Border>
 
-              <StackPanel Grid.Row="4"
+              <WrapPanel Grid.Row="4"
                           Orientation="Horizontal"
-                          Spacing="{DynamicResource MptSpacingS}">
+                          ItemSpacing="{DynamicResource MptSpacingS}" LineSpacing="4">
                 <controls:MptButton Classes="MptPrimaryButton"
                                     Command="{Binding StartServiceCommand}" shortcuts:MptShortcutHint.CommandId="smartbird-thermostat.ui.start-service"
                                     Content="启动后台服务"
@@ -182,24 +178,22 @@
                                     Content="重试" />
                 <controls:MptButton Command="{Binding OpenInBrowserCommand}" shortcuts:MptShortcutHint.CommandId="smartbird-thermostat.ui.open-in-browser"
                                     Content="在浏览器中打开" />
-              </StackPanel>
+              </WrapPanel>
             </Grid>
           </Border>
-        </Grid>
+        </ScrollViewer>
       </Grid>
     </Border>
 
     <Border Grid.Row="1"
             Classes="MptCard"
             IsVisible="{Binding IsSettingsVisible}"
-            ClipToBounds="True"
-            MinHeight="470">
+            ClipToBounds="True">
       <ScrollViewer HorizontalScrollBarVisibility="Disabled"
                     VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="24"
                     Spacing="16">
-          <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto"
-                ColumnSpacing="8">
+          <StackPanel Spacing="8">
             <StackPanel Spacing="4">
               <TextBlock Classes="MptSectionTitle" Text="SmartBird 环境设置" />
               <TextBlock Classes="MptMeta"
@@ -209,21 +203,19 @@
                          Text="{Binding SettingsPath}"
                          TextWrapping="Wrap" />
             </StackPanel>
-            <controls:MptButton Grid.Column="1"
-                                Command="{Binding TestConnectionsCommand}" shortcuts:MptShortcutHint.CommandId="smartbird-thermostat.ui.test-connections"
-                                Content="测试环境" />
-            <controls:MptButton Grid.Column="2"
-                                Command="{Binding StopEnergyServerCommand}" shortcuts:MptShortcutHint.CommandId="smartbird-thermostat.ui.stop-energy-server"
-                                Content="停止 Energy Server" />
-            <controls:MptButton Grid.Column="3"
-                                Command="{Binding SaveSettingsOnlyCommand}" shortcuts:MptShortcutHint.CommandId="smartbird-thermostat.ui.save-settings-only"
-                                Content="仅保存"
-                                ToolTip.Tip="保存配置，不中断正在运行的温控任务。" />
-            <controls:MptButton Grid.Column="4"
-                                Classes="MptPrimaryButton"
-                                Command="{Binding SaveSettingsCommand}" shortcuts:MptShortcutHint.CommandId="smartbird-thermostat.ui.save-settings"
-                                Content="保存并重启服务" />
-          </Grid>
+            <WrapPanel ItemSpacing="8" LineSpacing="4">
+              <controls:MptButton Command="{Binding TestConnectionsCommand}" shortcuts:MptShortcutHint.CommandId="smartbird-thermostat.ui.test-connections"
+                                  Content="测试环境" />
+              <controls:MptButton Command="{Binding StopEnergyServerCommand}" shortcuts:MptShortcutHint.CommandId="smartbird-thermostat.ui.stop-energy-server"
+                                  Content="停止 Energy Server" />
+              <controls:MptButton Command="{Binding SaveSettingsOnlyCommand}" shortcuts:MptShortcutHint.CommandId="smartbird-thermostat.ui.save-settings-only"
+                                  Content="仅保存"
+                                  ToolTip.Tip="保存配置，不中断正在运行的温控任务。" />
+              <controls:MptButton Classes="MptPrimaryButton"
+                                  Command="{Binding SaveSettingsCommand}" shortcuts:MptShortcutHint.CommandId="smartbird-thermostat.ui.save-settings"
+                                  Content="保存并重启服务" />
+            </WrapPanel>
+          </StackPanel>
 
           <Border Classes="MptInset" Padding="18">
             <StackPanel Spacing="12">

@@ -13,6 +13,10 @@ internal sealed class SmartBirdWebSurfaceSessionController : IDisposable
     private IMptWebSurfaceSession? _session;
     private Uri? _source;
     private int _disposed;
+    private readonly Avalonia.Threading.DispatcherTimer _loadTimer = new()
+    {
+        Interval = TimeSpan.FromSeconds(15)
+    };
 
     public SmartBirdWebSurfaceSessionController(
         IMptWebSurfaceService? webSurfaces,
@@ -26,6 +30,7 @@ internal sealed class SmartBirdWebSurfaceSessionController : IDisposable
         _routeId = routeId;
         _setView = setView;
         _setState = setState;
+        _loadTimer.Tick += OnLoadTimeout;
     }
 
     public Uri? Source => _source;
@@ -54,19 +59,28 @@ internal sealed class SmartBirdWebSurfaceSessionController : IDisposable
             _session = session;
             session.StateChanged += HandleStateChanged;
             _setView(session.View);
-            _setState(session.State, "");
+            ShowState(session.State);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             ReleaseSession();
-            _setState(MptWebSurfaceState.Unavailable, ex.GetBaseException().Message);
+            _setState(MptWebSurfaceState.Unavailable, "无法打开内嵌控制台，请重试或在浏览器中打开。");
         }
     }
 
     public void Reload(Uri source)
     {
         SetSource(source);
-        _session?.Reload();
+        if (_session is null) return;
+        try
+        {
+            ShowState(MptWebSurfaceState.Loading);
+            _session.Reload();
+        }
+        catch (Exception)
+        {
+            ShowState(MptWebSurfaceState.Failed);
+        }
     }
 
     public void Clear() => ReleaseSession();
@@ -80,10 +94,29 @@ internal sealed class SmartBirdWebSurfaceSessionController : IDisposable
     }
 
     private void HandleStateChanged(object? sender, MptWebSurfaceStateChangedEventArgs eventArguments) =>
-        _setState(eventArguments.State, eventArguments.Message);
+        ShowState(eventArguments.State);
+
+    private void ShowState(MptWebSurfaceState state)
+    {
+        _loadTimer.Stop();
+        if (state == MptWebSurfaceState.Loading) _loadTimer.Start();
+        _setState(state, state switch
+        {
+            MptWebSurfaceState.Unavailable => "内嵌控制台暂不可用，请在浏览器中打开。",
+            MptWebSurfaceState.Failed => "控制台加载失败，请重试或在浏览器中打开。",
+            _ => ""
+        });
+    }
+
+    private void OnLoadTimeout(object? sender, EventArgs args)
+    {
+        _loadTimer.Stop();
+        _setState(MptWebSurfaceState.Failed, "控制台加载超时，请重试或在浏览器中打开。");
+    }
 
     private void ReleaseSession()
     {
+        _loadTimer.Stop();
         var session = _session;
         _session = null;
         _source = null;
