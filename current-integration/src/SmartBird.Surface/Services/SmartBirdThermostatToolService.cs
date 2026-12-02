@@ -292,17 +292,13 @@ public sealed class SmartBirdThermostatToolService : IDisposable
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(limit);
-        var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
-        var error = process.StandardError.ReadToEndAsync(timeout.Token);
         try
         {
-            await Task.WhenAll(output, error, process.WaitForExitAsync(timeout.Token)).ConfigureAwait(false);
-            return (await output.ConfigureAwait(false), await error.ConfigureAwait(false));
+            return await SmartBirdThermostat.MyPowerTools.SmartBirdCommandProcess.ReadCommandAsync(process, timeout.Token)
+                .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            try { process.Kill(entireProcessTree: true); }
-            catch (InvalidOperationException) { } // The process has already exited.
             cancellationToken.ThrowIfCancellationRequested();
             throw new TimeoutException("后台任务未在限定时间内响应。");
         }

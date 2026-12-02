@@ -12,6 +12,7 @@ internal sealed class SmartBirdWebSurfaceSessionController : IDisposable
     private readonly Action<MptWebSurfaceState, string> _setState;
     private IMptWebSurfaceSession? _session;
     private Uri? _source;
+    private bool _replaceOnReload;
     private int _disposed;
     private readonly Avalonia.Threading.DispatcherTimer _loadTimer = new()
     {
@@ -70,8 +71,12 @@ internal sealed class SmartBirdWebSurfaceSessionController : IDisposable
 
     public void Reload(Uri source)
     {
-        SetSource(source);
-        if (_session is null) return;
+        if (_replaceOnReload) ReleaseSession();
+        if (_session is null || _source != source)
+        {
+            SetSource(source);
+            return;
+        }
         try
         {
             ShowState(MptWebSurfaceState.Loading);
@@ -93,12 +98,15 @@ internal sealed class SmartBirdWebSurfaceSessionController : IDisposable
         }
     }
 
-    private void HandleStateChanged(object? sender, MptWebSurfaceStateChangedEventArgs eventArguments) =>
-        ShowState(eventArguments.State);
+    private void HandleStateChanged(object? sender, MptWebSurfaceStateChangedEventArgs eventArguments)
+    {
+        if (ReferenceEquals(sender, _session)) ShowState(eventArguments.State);
+    }
 
     private void ShowState(MptWebSurfaceState state)
     {
         _loadTimer.Stop();
+        _replaceOnReload = state is MptWebSurfaceState.Failed or MptWebSurfaceState.Unavailable;
         if (state == MptWebSurfaceState.Loading) _loadTimer.Start();
         _setState(state, state switch
         {
@@ -111,6 +119,7 @@ internal sealed class SmartBirdWebSurfaceSessionController : IDisposable
     private void OnLoadTimeout(object? sender, EventArgs args)
     {
         _loadTimer.Stop();
+        _replaceOnReload = true;
         _setState(MptWebSurfaceState.Failed, "控制台加载超时，请重试或在浏览器中打开。");
     }
 

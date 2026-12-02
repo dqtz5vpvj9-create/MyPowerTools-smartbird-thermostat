@@ -420,6 +420,10 @@ public sealed class SmartBirdThermostatModule : IMptModule
             };
             return Succeeded(request, payload.ToJsonString());
         }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Failed(request, MptErrorCodes.RuntimeUnavailable, "Windows Task Scheduler timed out.", retryable: true);
+        }
         catch (OperationCanceledException)
         {
             return Failed(request, MptErrorCodes.CommandCancelled, "SmartBird scheduled-task restart was cancelled.");
@@ -482,10 +486,10 @@ public sealed class SmartBirdThermostatModule : IMptModule
 
         using var process = Process.Start(startInfo)
             ?? throw new IOException("Windows Task Scheduler command did not start.");
-        var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
-        await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-        var output = string.Join(Environment.NewLine, await outputTask.ConfigureAwait(false), await errorTask.ConfigureAwait(false));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        var (stdout, stderr) = await SmartBirdCommandProcess.ReadCommandAsync(process, timeout.Token).ConfigureAwait(false);
+        var output = string.Join(Environment.NewLine, stdout, stderr);
         return new ScheduledTaskCommandResult(process.ExitCode, output);
     }
 
@@ -1089,11 +1093,9 @@ public sealed class SmartBirdThermostatModule : IMptModule
                 return ToolResult.Failed(fileName, -1, "Process could not be started.");
             }
 
-            var stdoutTask = process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
-            var stderrTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
-            await process.WaitForExitAsync(timeoutCts.Token);
-            var stdout = RedactAdbOutput(await stdoutTask);
-            var stderr = MptLogRedactor.Redact(await stderrTask);
+            var (rawOutput, rawError) = await SmartBirdCommandProcess.ReadCommandAsync(process, timeoutCts.Token).ConfigureAwait(false);
+            var stdout = RedactAdbOutput(rawOutput);
+            var stderr = MptLogRedactor.Redact(rawError);
             return new ToolResult(fileName, true, process.ExitCode, Trim(stdout), Trim(stderr), DateTimeOffset.UtcNow - startedAt);
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 2)
@@ -1102,6 +1104,7 @@ public sealed class SmartBirdThermostatModule : IMptModule
         }
         catch (OperationCanceledException)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             return ToolResult.Failed(fileName, -1, $"{fileName} timed out after {timeout.TotalSeconds:n0}s.");
         }
         catch (Exception ex)

@@ -246,7 +246,13 @@ public sealed partial class SmartBirdThermostatViewModel : MyPowerTools.Avalonia
 
     private void ApplySnapshot(SmartBirdThermostatSnapshot snapshot)
     {
+        var previousUri = DashboardUri;
         _snapshot = snapshot;
+        if (previousUri != DashboardUri)
+        {
+            OnPropertyChanged(nameof(DashboardUri));
+            OnPropertyChanged(nameof(DashboardAddress));
+        }
         if (!snapshot.IsOnline && EmbeddedBrowserSupported)
         {
             _browserState = SmartBirdEmbeddedBrowserState.Loading;
@@ -264,8 +270,6 @@ public sealed partial class SmartBirdThermostatViewModel : MyPowerTools.Avalonia
 
     private void NotifyStateChanged()
     {
-        OnPropertyChanged(nameof(DashboardUri));
-        OnPropertyChanged(nameof(DashboardAddress));
         OnPropertyChanged(nameof(IsServiceOnline));
         OnPropertyChanged(nameof(IsServiceOffline));
         OnPropertyChanged(nameof(IsBrowserLoading));

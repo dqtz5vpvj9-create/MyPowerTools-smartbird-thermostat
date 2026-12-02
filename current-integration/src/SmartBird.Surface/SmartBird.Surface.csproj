@@ -24,6 +24,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../SmartBirdThermostat.MyPowerTools/SmartBirdCommandProcess.cs" Link="Services/SmartBirdCommandProcess.cs" />
     <InternalsVisibleTo Include="MyPowerTools.Tests" />
+    <InternalsVisibleTo Include="PersonalUx.Tests" />
   </ItemGroup>
 </Project>

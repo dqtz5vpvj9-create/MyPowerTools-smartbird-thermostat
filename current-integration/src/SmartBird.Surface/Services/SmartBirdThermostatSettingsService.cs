@@ -451,21 +451,14 @@ public sealed class SmartBirdThermostatSettingsService
             return false;
         }
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(3));
-        var stdoutTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
-        var stderrTask = process.StandardError.ReadToEndAsync(timeout.Token);
         try
         {
-            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
-            var stdout = await stdoutTask.ConfigureAwait(false);
-            _ = await stderrTask.ConfigureAwait(false);
-            return process.ExitCode == 0 &&
-                   stdout.Contains("device", StringComparison.OrdinalIgnoreCase);
+            var (stdout, _) = await SmartBirdThermostatToolService.ReadTaskProcessAsync(process,
+                TimeSpan.FromSeconds(3), cancellationToken).ConfigureAwait(false);
+            return process.ExitCode == 0 && stdout.Trim().Equals("device", StringComparison.OrdinalIgnoreCase);
         }
-        catch (OperationCanceledException)
+        catch (TimeoutException)
         {
-            try { process.Kill(entireProcessTree: true); } catch { }
             return false;
         }
     }
